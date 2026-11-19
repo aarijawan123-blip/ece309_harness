@@ -38,6 +38,8 @@
 #include "util/lru_cache.h"
 #include "util/min_heap.h"
 
+#include <algorithm>
+#include <random>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -192,5 +194,132 @@ TEST(index_ranking_and_ties) {
 // =========================================================================
 // Your tests (at least 12 more). Spec §8 lists what they must cover.
 // =========================================================================
+
+
+TEST(heap_empty_throws) {
+    MinHeap<int> h;
+    CHECK(h.empty());
+    CHECK_EQ(h.size(), std::size_t{0});
+    CHECK_THROWS(h.top(), std::out_of_range);
+    CHECK_THROWS(h.pop(), std::out_of_range);
+}
+
+TEST(heap_single_clear_and_reuse) {
+    MinHeap<std::string> h;
+    h.push("one");
+    REQUIRE(h.size() == 1);
+    CHECK_EQ(h.pop(), std::string("one"));
+    CHECK(h.empty());
+    h.push("b");
+    h.push("a");
+    h.clear();
+    CHECK(h.empty());
+    CHECK_THROWS(h.top(), std::out_of_range);
+    h.push("again");
+    REQUIRE(h.size() == 1);
+    CHECK_EQ(h.top(), std::string("again"));
+}
+
+TEST(heap_interleaved_operations) {
+    MinHeap<int> h;
+    h.push(9); h.push(2); h.push(6); h.push(4);
+    REQUIRE(h.size() == 4);
+    CHECK_EQ(h.pop(), 2);
+    h.push(1);
+    CHECK_EQ(h.pop(), 1);
+    CHECK_EQ(h.pop(), 4);
+    h.push(3);
+    CHECK_EQ(h.pop(), 3);
+    CHECK_EQ(h.pop(), 6);
+    CHECK_EQ(h.pop(), 9);
+    CHECK(h.empty());
+}
+
+TEST(heap_greater_comparator) {
+    MinHeap<int, std::greater<int>> h;
+    for (int x : {1, 4, 2, 4, -3}) h.push(x);
+    std::vector<int> got;
+    while (!h.empty()) got.push_back(h.pop());
+    CHECK_EQ(got, (std::vector<int>{4, 4, 2, 1, -3}));
+    CHECK_EQ(top_k(std::vector<int>{1, 4, 2, -3}, 2, std::greater<int>{}),
+             (std::vector<int>{-3, 1}));
+}
+
+TEST(heap_top_k_edges) {
+    const std::vector<int> values{5, 1, 9, 3, 7};
+    CHECK(top_k(values, 0).empty());
+    CHECK(top_k(std::vector<int>{}, 5).empty());
+    CHECK_EQ(top_k(values, 1), (std::vector<int>{9}));
+    CHECK_EQ(top_k(values, 2), (std::vector<int>{9, 7}));
+    CHECK_EQ(top_k(values, 5), (std::vector<int>{9, 7, 5, 3, 1}));
+    CHECK_EQ(top_k(values, 50), (std::vector<int>{9, 7, 5, 3, 1}));
+    CHECK_EQ(top_k(std::vector<int>{2, 2, 2, -1}, 3), (std::vector<int>{2, 2, 2}));
+    CHECK_EQ(values, (std::vector<int>{5, 1, 9, 3, 7}));
+}
+
+TEST(heap_custom_record_comparator) {
+    struct Item { int score; int id; };
+    int direction = 1;
+    auto less = [direction](const Item& a, const Item& b) {
+        if (a.score != b.score) return direction * a.score < direction * b.score;
+        return a.id > b.id;
+    };
+    const std::vector<Item> values{{8, 2}, {3, 0}, {8, 1}, {9, 3}};
+    MinHeap<Item, decltype(less)> h(less);
+    for (auto item : values) h.push(item);
+    REQUIRE(h.size() == 4);
+    CHECK_EQ(h.pop().id, 0);
+    const auto best = top_k(values, 3, less);
+    REQUIRE(best.size() == 3);
+    CHECK_EQ(best[0].id, 3);
+    CHECK_EQ(best[1].id, 1);
+    CHECK_EQ(best[2].id, 2);
+}
+
+TEST(heap_random_matches_sort) {
+    std::mt19937 rng(309);
+    std::uniform_int_distribution<int> value(-100, 100);
+    for (std::size_t n : {0u, 1u, 2u, 3u, 16u, 101u, 1000u}) {
+        std::vector<int> values(n);
+        for (auto& x : values) x = value(rng);
+        auto sorted = values;
+        std::sort(sorted.begin(), sorted.end());
+        MinHeap<int> h;
+        for (int x : values) h.push(x);
+        std::vector<int> popped;
+        while (!h.empty()) popped.push_back(h.pop());
+        CHECK_EQ(popped, sorted);
+        std::reverse(sorted.begin(), sorted.end());
+        for (std::size_t k : {std::size_t{0}, std::size_t{1}, std::size_t{10}, n, n + 1}) {
+            auto expected = sorted;
+            expected.resize(std::min(k, n));
+            CHECK_EQ(top_k(values, k), expected);
+        }
+    }
+}
+
+TEST(heap_move_only_values) {
+    auto less = [](const std::unique_ptr<int>& a, const std::unique_ptr<int>& b) {
+        return *a < *b;
+    };
+    MinHeap<std::unique_ptr<int>, decltype(less)> h(less);
+    h.push(std::make_unique<int>(8));
+    h.push(std::make_unique<int>(2));
+    REQUIRE(h.size() == 2);
+    auto first = h.pop();
+    CHECK_EQ(*first, 2);
+    auto second = h.pop();
+    CHECK_EQ(*second, 8);
+}
+
+TEST(heap_top_k_comparison_bound) {
+    std::vector<int> values(100000);
+    for (std::size_t i = 0; i < values.size(); ++i) values[i] = static_cast<int>(i);
+    std::size_t comparisons = 0;
+    auto less = [&comparisons](int a, int b) { ++comparisons; return a < b; };
+    auto best = top_k(values, 1, less);
+    CHECK_EQ(best, (std::vector<int>{99999}));
+    CHECK(comparisons <= 2 * values.size());
+}
 
 int main(int argc, char** argv) { return mt::run_all(argc, argv); }

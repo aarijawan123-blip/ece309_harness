@@ -3,7 +3,7 @@
 Each part is a separate commit. Tests are added alongside implementation.
 
 - [x] 1. Starter migration: build with our eight P2/P3 files; earlier regression suites pass.
-- [ ] 2. MinHeap/top_k: comparator-based ordering, exceptions, edge cases, random reference checks pass.
+- [x] 2. MinHeap/top_k: comparator-based ordering, exceptions, edge cases, random reference checks pass.
 - [ ] 3. LRU: correct pointer updates, recency, capacity edges, statistics; sanitizer-clean tests.
 - [ ] 4. Memory BST: insertion, search, three deletion cases, traversal, height; memory demo passes.
 - [ ] 5. Context: heap-based dropping; protected messages retained and over-budget reported correctly.

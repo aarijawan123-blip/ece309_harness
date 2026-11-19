@@ -2,8 +2,8 @@
 
 This C++17 harness adds memory, context selection, simulated command policies,
 and skill loading to Project 3. Development follows the eleven parts in
-`tasks/todo.md`. Part 1 imports the final starter and retains our eight P2/P3
-implementation files. Both instructor-reference options are OFF.
+`tasks/todo.md`. Parts 1–2 are complete: final starter migration and MinHeap/top_k.
+The eight existing P2/P3 implementation files are retained. Both instructor-reference options are OFF.
 
 ## Linux / WSL build
 
@@ -30,3 +30,19 @@ AI use is recorded accurately in `docs/design-log-final.md`. The assignment
 restricts AI-generated graded structures; disclosure alone does not waive that
 restriction. Commands requested through run_command are simulated by the
 provided code, not executed.
+
+## Part 2 checkpoint
+
+The heap uses a vector with manual sift-up and sift-down. All comparisons go
+through the supplied comparator. top_k holds at most k entries, then pops and
+reverses them to return the largest first. No sorting or library heap is used
+in the implementation.
+
+Ten heap tests pass, including empty exceptions, duplicates, clear/reuse,
+interleaved operations, greater/lambda comparators, records without operator<,
+move-only heap elements, seeded random results against sorting, and a linear
+comparison bound for k=1. All 54 earlier unit/integration cases and seven
+previous CLI sessions pass. The final-suite checkpoint is 10/17 cases and
+7/11 CLI sessions: the remaining starter components are not implemented yet.
+The final verification run reports no compiler warnings or sanitizer findings.
+Timing measurements remain scheduled for part 9.
