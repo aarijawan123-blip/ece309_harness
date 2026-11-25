@@ -46,3 +46,10 @@ previous CLI sessions pass. The final-suite checkpoint is 10/17 cases and
 7/11 CLI sessions: the remaining starter components are not implemented yet.
 The final verification run reports no compiler warnings or sanitizer findings.
 Timing measurements remain scheduled for part 9.
+
+## Part 3 checkpoint
+
+The LRU uses a hash map and a hand-written doubly linked list. Six LRU tests
+pass with ASan/UBSan, including 20,000 seeded operations against an independent
+reference model, zero/one capacity, updates, erase positions, stats, and
+move-only values. Run them with ./build-final/test_final lru_.

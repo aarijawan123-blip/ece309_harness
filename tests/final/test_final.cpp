@@ -40,6 +40,8 @@
 
 #include <algorithm>
 #include <random>
+#include <map>
+#include <list>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -320,6 +322,122 @@ TEST(heap_top_k_comparison_bound) {
     auto best = top_k(values, 1, less);
     CHECK_EQ(best, (std::vector<int>{99999}));
     CHECK(comparisons <= 2 * values.size());
+}
+
+
+TEST(lru_refresh_update_and_stats) {
+    LruCache<int, std::string> c(3);
+    CHECK(c.get(99) == nullptr);
+    c.put(1, "one"); c.put(2, "two"); c.put(3, "three");
+    REQUIRE(c.get(2) != nullptr);
+    CHECK_EQ(c.keys_mru_to_lru(), (std::vector<int>{2, 3, 1}));
+    CHECK(c.contains(1));
+    CHECK_EQ(c.keys_mru_to_lru(), (std::vector<int>{2, 3, 1}));
+    c.put(1, "updated");
+    CHECK_EQ(c.keys_mru_to_lru(), (std::vector<int>{1, 2, 3}));
+    CHECK_EQ(c.stats().hits, std::size_t{1});
+    CHECK_EQ(c.stats().misses, std::size_t{1});
+    CHECK_EQ(c.stats().evictions, std::size_t{0});
+    REQUIRE(c.get(1) != nullptr);
+    CHECK_EQ(*c.get(1), std::string("updated"));
+    c.put(4, "four");
+    CHECK(!c.contains(3));
+    CHECK_EQ(c.size(), std::size_t{3});
+    CHECK_EQ(c.stats().evictions, std::size_t{1});
+}
+
+TEST(lru_zero_and_one_capacity) {
+    LruCache<int, int> zero(0);
+    zero.put(1, 2);
+    CHECK_EQ(zero.size(), std::size_t{0});
+    CHECK(zero.get(1) == nullptr);
+    CHECK(!zero.erase(1));
+    CHECK_EQ(zero.stats().misses, std::size_t{1});
+    CHECK_EQ(zero.stats().evictions, std::size_t{0});
+    LruCache<int, int> one(1);
+    one.put(1, 10); one.put(1, 11);
+    CHECK_EQ(one.stats().evictions, std::size_t{0});
+    one.put(2, 20);
+    CHECK_EQ(one.keys_mru_to_lru(), (std::vector<int>{2}));
+    CHECK(!one.contains(1));
+    REQUIRE(one.get(2) != nullptr);
+    CHECK_EQ(*one.get(2), 20);
+    CHECK_EQ(one.stats().evictions, std::size_t{1});
+    CHECK(one.erase(2));
+    one.put(3, 30);
+    CHECK_EQ(one.keys_mru_to_lru(), (std::vector<int>{3}));
+}
+
+TEST(lru_erase_head_middle_tail_and_clear) {
+    LruCache<int, int> c(4);
+    for (int i = 1; i <= 4; ++i) c.put(i, i);
+    REQUIRE(c.erase(4));
+    CHECK_EQ(c.keys_mru_to_lru(), (std::vector<int>{3, 2, 1}));
+    REQUIRE(c.erase(2));
+    CHECK_EQ(c.keys_mru_to_lru(), (std::vector<int>{3, 1}));
+    REQUIRE(c.erase(1));
+    CHECK_EQ(c.keys_mru_to_lru(), (std::vector<int>{3}));
+    CHECK(!c.erase(99));
+    REQUIRE(c.get(3) != nullptr);
+    c.clear(); c.clear();
+    CHECK_EQ(c.size(), std::size_t{0});
+    CHECK(c.keys_mru_to_lru().empty());
+    CHECK_EQ(c.stats().hits, std::size_t{1});
+    CHECK_EQ(c.stats().evictions, std::size_t{0});
+    c.put(8, 8);
+    CHECK_EQ(c.keys_mru_to_lru(), (std::vector<int>{8}));
+}
+
+TEST(lru_random_reference_model) {
+    LruCache<int, int> c(8);
+    std::map<int, int> values;
+    std::list<int> order;
+    std::mt19937 rng(309);
+    std::size_t hits = 0, misses = 0, evictions = 0;
+    for (int i = 0; i < 20000; ++i) {
+        int key = static_cast<int>(rng() % 20);
+        int op = static_cast<int>(rng() % 5);
+        auto found = values.find(key);
+        if (op == 0) {
+            const int* got = c.get(key);
+            if (found == values.end()) { ++misses; CHECK(got == nullptr); }
+            else {
+                ++hits; REQUIRE(got != nullptr); CHECK_EQ(*got, found->second);
+                order.remove(key); order.push_front(key);
+            }
+        } else if (op == 1) {
+            c.put(key, i);
+            if (found == values.end() && values.size() == 8) {
+                values.erase(order.back()); order.pop_back(); ++evictions;
+            }
+            values[key] = i; order.remove(key); order.push_front(key);
+        } else if (op == 2) {
+            CHECK_EQ(c.erase(key), values.erase(key) != 0);
+            order.remove(key);
+        } else if (op == 3) {
+            CHECK_EQ(c.contains(key), found != values.end());
+        } else if (i % 97 == 0) {
+            c.clear(); values.clear(); order.clear();
+        }
+        CHECK_EQ(c.size(), values.size());
+        CHECK_EQ(c.keys_mru_to_lru(), (std::vector<int>(order.begin(), order.end())));
+        CHECK_EQ(c.stats().hits, hits);
+        CHECK_EQ(c.stats().misses, misses);
+        CHECK_EQ(c.stats().evictions, evictions);
+    }
+}
+
+TEST(lru_owns_move_only_values) {
+    LruCache<int, std::unique_ptr<int>> c(2);
+    c.put(1, std::make_unique<int>(10));
+    c.put(2, std::make_unique<int>(20));
+    REQUIRE(c.get(1) != nullptr);
+    CHECK_EQ(**c.get(1), 10);
+    c.put(3, std::make_unique<int>(30));
+    CHECK(!c.contains(2));
+    c.put(1, std::make_unique<int>(11));
+    REQUIRE(c.get(1) != nullptr);
+    CHECK_EQ(**c.get(1), 11);
 }
 
 int main(int argc, char** argv) { return mt::run_all(argc, argv); }

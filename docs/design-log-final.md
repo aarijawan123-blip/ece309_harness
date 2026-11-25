@@ -1,7 +1,7 @@
 # Final Project Design Log — in progress
 
 **P2/P3 code used:** our existing implementations; both reference options OFF.
-**Tools used:** Codex generated the heap/top_k implementation, tests, and
+**Tools used:** Codex generated the heap/top_k and LRU implementations, tests, and
 checkpoint documentation. GCC/CMake and ASan/UBSan ran in WSL Linux. The
 specification restricts AI-generated graded structures; this disclosure does
 not claim compliance with that restriction.
@@ -50,3 +50,22 @@ passes and seven earlier CLI sessions. Seven final starter tests and four new
 demos fail because LRU, BST, context, policies, graph, and index are still stubs.
 No tests were disabled. The final run had zero compiler warnings and no
 ASan/UBSan reports. Logs are in the ignored build-final directory.
+
+## Part 3
+
+The six LRU tests first failed against the starter, then all passed after
+implementation. GCC with warnings as errors reported no warnings; ASan/UBSan
+reported no errors. No implementation fixes were needed after that run.
+
+On a middle-node get hit, unlink writes prev->next and next->prev to bypass
+the node. Push-front sets node->prev to null, node->next to the old head,
+old head->prev to node, and head_ to node. A tail eviction moves tail_ to
+victim->prev and sets the new tail's next to null; with one node it also
+sets head_ to null. The map entry is erased before the victim is deleted.
+The new node gets null prev and the old head as next; the old head's prev
+(or tail_ for an empty list) and head_ then point to it. These are constant
+pointer changes plus expected O(1) hash operations. New-node allocation and
+map insertion happen before eviction so allocation failure keeps old entries;
+a failed map insertion deletes the unattached node. Clear saves next before
+deleting each node and keeps the statistics. Codex generated this code,
+the tests, and this checkpoint record.
