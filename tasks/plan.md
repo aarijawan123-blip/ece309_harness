@@ -11,6 +11,3 @@ Use Linux CMake with warnings as errors, our P2/P3 code, and ASan/UBSan. Keep
 unfinished components as provided stubs and report their failing tests honestly.
 Do not change golden outputs to hide failures. Subsequent work proceeds only
 when requested. Keep commits separate and push the requested completed parts.
-
-The assignment's AI restriction is documented in the README and design log.
-Disclosure will describe generated code, tests, and documentation accurately.

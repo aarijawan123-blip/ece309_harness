@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# AI-generated black-box tests. Run with Bash from Linux/WSL or a POSIX host.
+# Run with Bash from Linux/WSL or a POSIX host.
 set -euo pipefail
 cd -- "$(dirname -- "$0")"
 

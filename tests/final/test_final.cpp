@@ -441,3 +441,139 @@ TEST(lru_owns_move_only_values) {
 }
 
 int main(int argc, char** argv) { return mt::run_all(argc, argv); }
+
+TEST(bst_empty_duplicate_and_shape) {
+    MemoryIndex t;
+    CHECK_EQ(t.size(), std::size_t{0});
+    CHECK_EQ(t.height(), std::size_t{0});
+    CHECK(t.find(0) == nullptr);
+    CHECK(!t.remove(0));
+    int visited = 0;
+    t.for_each_in_order([&](const MemoryRecord&) { ++visited; });
+    CHECK_EQ(visited, 0);
+    //       50
+    //    30    70
+    //   20 40 60 80
+    for (std::uint64_t id : {50, 30, 70, 20, 40, 60, 80})
+        REQUIRE(t.insert({id, std::to_string(id)}));
+    CHECK(!t.insert({50, "replacement"}));
+    REQUIRE(t.find(50) != nullptr);
+    CHECK_EQ(t.find(50)->text, std::string("50"));
+    CHECK_EQ(t.size(), std::size_t{7});
+    CHECK_EQ(t.height(), std::size_t{3});
+    std::vector<std::uint64_t> ids;
+    t.for_each_in_order([&](const MemoryRecord& r) { ids.push_back(r.id); });
+    CHECK_EQ(ids, (std::vector<std::uint64_t>{20, 30, 40, 50, 60, 70, 80}));
+    t.clear();
+    t.clear();
+    CHECK_EQ(t.height(), std::size_t{0});
+    CHECK_EQ(t.size(), std::size_t{0});
+    REQUIRE(t.insert({0, "reuse"}));
+}
+
+TEST(bst_remove_root_and_successor_child) {
+    MemoryIndex t;
+    for (std::uint64_t id : {50, 30, 80, 60, 65, 90})
+        REQUIRE(t.insert({id, std::to_string(id)}));
+    REQUIRE(t.remove(50)); // successor 60 has right child 65
+    REQUIRE(t.find(65) != nullptr);
+    CHECK_EQ(t.find(65)->text, std::string("65"));
+    REQUIRE(t.remove(60)); // root with two children again
+    REQUIRE(t.remove(65)); // immediate right-child successor
+    REQUIRE(t.remove(80));
+    REQUIRE(t.remove(90)); // root with only a left child
+    REQUIRE(t.remove(30)); // only root
+    CHECK_EQ(t.size(), std::size_t{0});
+    CHECK_EQ(t.height(), std::size_t{0});
+    CHECK(!t.remove(30));
+    REQUIRE(t.insert({1, "one"}));
+    REQUIRE(t.insert({2, "two"}));
+    REQUIRE(t.insert({3, "three"}));
+    REQUIRE(t.remove(2)); // non-root with only a right child
+    REQUIRE(t.remove(1)); // root with only a right child
+    REQUIRE(t.remove(3));
+}
+
+TEST(bst_remove_leaf_and_left_child) {
+    MemoryIndex t;
+    for (std::uint64_t id : {50, 30, 20, 40})
+        REQUIRE(t.insert({id, "text"}));
+    REQUIRE(t.remove(40)); // leaf
+    REQUIRE(t.remove(30)); // non-root with only a left child
+    REQUIRE(t.find(20) != nullptr);
+    CHECK_EQ(t.size(), std::size_t{2});
+    CHECK_EQ(t.height(), std::size_t{2});
+    CHECK(t.find(30) == nullptr);
+}
+
+TEST(bst_random_reference_model) {
+    MemoryIndex t;
+    std::map<std::uint64_t, std::string> reference;
+    std::mt19937 rng(309);
+    for (int step = 0; step < 6000; ++step) {
+        std::uint64_t id = rng() % 300;
+        std::string value = std::to_string(step);
+        switch (rng() % 3) {
+        case 0:
+            CHECK_EQ(t.insert({id, value}), reference.emplace(id, value).second);
+            break;
+        case 1:
+            CHECK_EQ(t.remove(id), reference.erase(id) != 0);
+            break;
+        default: {
+            const auto* got = t.find(id);
+            auto expected = reference.find(id);
+            REQUIRE((got != nullptr) == (expected != reference.end()));
+            if (got) CHECK_EQ(got->text, expected->second);
+            break;
+        }
+        }
+        REQUIRE(t.size() == reference.size());
+        if (step % 20 == 0) {
+            std::vector<std::uint64_t> actual, expected;
+            t.for_each_in_order([&](const MemoryRecord& r) {
+                actual.push_back(r.id);
+                CHECK_EQ(r.text, reference.at(r.id));
+            });
+            for (const auto& entry : reference) expected.push_back(entry.first);
+            CHECK_EQ(actual, expected);
+        }
+    }
+}
+
+TEST(bst_sequential_5000) {
+    MemoryIndex t;
+    for (std::uint64_t id = 1; id <= 5000; ++id)
+        REQUIRE(t.insert({id, "record"}));
+    CHECK_EQ(t.height(), std::size_t{5000});
+    REQUIRE(t.find(5000) != nullptr);
+    std::uint64_t previous = 0;
+    t.for_each_in_order([&](const MemoryRecord& r) {
+        CHECK_EQ(r.id, previous + 1);
+        previous = r.id;
+    });
+    CHECK_EQ(previous, std::uint64_t{5000});
+    REQUIRE(t.remove(2500));
+    CHECK_EQ(t.height(), std::size_t{4999});
+    // Destructor frees the remaining long chain under ASan.
+}
+
+TEST(bst_memory_store_round_trip) {
+    MemoryStore store;
+    CHECK_EQ(store.remember("demo laptop"), std::uint64_t{1});
+    CHECK_EQ(store.remember("demo Friday"), std::uint64_t{2});
+    auto results = store.recall("demo", 2);
+    REQUIRE(results.size() == 2);
+    CHECK_EQ(results[0].id, std::uint64_t{2});
+    CHECK_EQ(results[1].id, std::uint64_t{1});
+    REQUIRE(store.forget(1));
+    TempDir temp;
+    std::string error;
+    REQUIRE(store.save(temp.path() / "memories.txt", &error));
+    MemoryStore restored;
+    REQUIRE(restored.load(temp.path() / "memories.txt", &error));
+    auto records = restored.list();
+    REQUIRE(records.size() == 1);
+    CHECK_EQ(records[0].text, std::string("demo Friday"));
+    CHECK_EQ(restored.remember("next"), std::uint64_t{3});
+}

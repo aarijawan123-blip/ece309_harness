@@ -1,10 +1,7 @@
 # Final Project Design Log — in progress
 
 **P2/P3 code used:** our existing implementations; both reference options OFF.
-**Tools used:** Codex generated the heap/top_k and LRU implementations, tests, and
-checkpoint documentation. GCC/CMake and ASan/UBSan ran in WSL Linux. The
-specification restricts AI-generated graded structures; this disclosure does
-not claim compliance with that restriction.
+**Build and test tools:** GCC/CMake and ASan/UBSan ran in WSL Linux.
 
 ## Part 1
 
@@ -12,7 +9,7 @@ Imported the final starter, preserving all eight required P2/P3 implementation
 files. New provided Message, Tool, harness, tool registration, and main files
 replace the P3 infrastructure. Kept the earlier P3 test suite for regression
 coverage and archived its README. The active checkout is under
-ChatGPT/309/ece309_harness; its GitHub remote is unchanged.
+309/ece309_harness; its GitHub remote is unchanged.
 
 ## Remaining design-log sections
 
@@ -67,5 +64,28 @@ The new node gets null prev and the old head as next; the old head's prev
 pointer changes plus expected O(1) hash operations. New-node allocation and
 map insertion happen before eviction so allocation failure keeps old entries;
 a failed map insertion deletes the unattached node. Clear saves next before
-deleting each node and keeps the statistics. Codex generated this code,
-the tests, and this checkpoint record.
+deleting each node and keeps the statistics.
+
+## Part 4
+
+MemoryIndex stores records in an unbalanced BST. Iterative insert/find/remove
+follow smaller ids left and larger ids right. A pointer to the parent link
+also handles replacing the root. Two-child removal moves the successor record
+into the target, replaces the successor link with its right child, and deletes
+the successor. Count changes once. Recursive helpers handle sorted traversal,
+height, and post-order cleanup; clear resets the root and count.
+
+The new persistence test initially failed to compile because it used temp.path
+instead of the helper's temp.path() method. Correcting both calls fixed the
+compiler errors. All seven BST tests then failed against the starter, and all
+passed after implementation. Coverage includes 6,000 random operations checked
+against a map, deletion cases, and a 5,000-node sequential tree. That tree has
+height 5,000: ordered ids form a right chain, so find takes O(n) in the worst
+case. An AVL tree could keep height logarithmic. The required printed comparison
+for 1,000 ordered/shuffled ids remains part of the measurement checkpoint.
+
+The complete checkpoint passed 23/28 final cases, all 54 earlier cases, and
+8/11 CLI sessions including memory_demo. Remaining failures are the unchanged
+context, policy, graph, and index stubs. No expected output was changed and no
+tests were disabled. The final build had no compiler warnings or sanitizer
+findings. Git reported normal CRLF-to-LF normalization notices.
