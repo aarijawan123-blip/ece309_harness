@@ -89,3 +89,43 @@ The complete checkpoint passed 23/28 final cases, all 54 earlier cases, and
 context, policy, graph, and index stubs. No expected output was changed and no
 tests were disabled. The final build had no compiler warnings or sanitizer
 findings. Git reported normal CRLF-to-LF normalization notices.
+
+## Part 5
+
+Context selection sums the token counts and keeps a boolean for each message.
+Only unprotected messages enter the heap, keyed by drop rank and index.
+Popping the heap drops tools before assistant replies before user messages,
+with the oldest first within a rank. A final pass collects retained indices
+in conversation order. The recent-message cutoff checks the size before
+subtracting, so a large keep_recent cannot wrap around. Protected items remain
+even when they exceed the budget. Runtime is O(n log n), with O(n) storage.
+
+Three tests initially failed against the context stub. All passed after the
+implementation, including 500 seeded cases checked against a sorted reference.
+An additional harness test confirms the model receives trimmed input while
+the full conversation keeps earlier messages. Budget 0 disables trimming in
+the harness, but means zero tokens when calling select_context directly.
+
+## Part 6
+
+Allowlist and confirmation policies use exact set membership. Pattern matching
+checks non-empty substrings of the whole command line. Rate limiting removes
+expired timestamps from a queue before checking capacity, then records only
+requests it allows. A timestamp exactly one window old is expired. Denied
+requests do not increase queue storage, which stays O(max_commands).
+
+PolicyChain owns its children with unique_ptr. It returns a Deny immediately,
+retains the first Ask while continuing evaluation, and returns a chain Allow
+only if every child allows. Nested decisions retain the leaf's reason and
+policy name. Empty chains deny and null children are rejected.
+
+Seven policy tests failed against the stubs, then passed after implementation.
+A further integration test checks confirmation acceptance/rejection, a missing
+confirmer, simulated output, and persisted audit decisions. The tests cover
+all 27 three-policy combinations and confirm later children are skipped after
+Deny. No compiler or sanitizer errors were encountered in these two parts.
+The complete checkpoint passed 35/37 final cases, all 54 earlier regression
+cases, and 9/11 CLI sessions. The two unfinished graph/index cases and the
+skills/context demos still fail; context_demo needs the unfinished skill loader.
+No expected output was changed and no tests were disabled. Build and test
+output is recorded in the ignored build-final/parts56-tests.log.

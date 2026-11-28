@@ -2,7 +2,8 @@
 
 This C++17 harness adds memory, context selection, simulated command policies,
 and skill loading to Project 3. Development follows the eleven parts in
-`tasks/todo.md`. Parts 1–2 are complete: final starter migration and MinHeap/top_k.
+`tasks/todo.md`. Parts 1-6 are implemented: starter migration, heap, LRU, BST, context selection,
+and command policies.
 The eight existing P2/P3 implementation files are retained. Both instructor-reference options are OFF.
 
 ## Linux / WSL build
@@ -14,6 +15,8 @@ cmake --build build-final -j 4
 ./build-final/test_final heap_
 ./build-final/test_final lru_
 ./build-final/test_final bst_
+./build-final/test_final ctx_
+./build-final/test_final pol_
 ```
 
 The `p3_hidden` target runs our retained 31-test P3 suite; despite its supplied
@@ -70,3 +73,28 @@ memory_demo. All 54 earlier regression cases pass. The remaining five final
 tests and three demos depend on unfinished context, policies, graph, and index
 parts. GCC builds with warnings as errors; no ASan/UBSan findings occurred.
 The ordered-versus-shuffled height measurement remains scheduled for part 9.
+
+## Parts 5 and 6 checkpoint
+
+Context selection uses MinHeap pairs of (drop rank, message index). It removes
+tool results first, then assistant replies, then user messages, oldest first
+within each role. System, pinned, and recent messages are protected. Kept
+messages stay in their original order, and the full conversation is retained.
+If protected messages exceed the budget, over_budget reports that condition.
+The harness flag --context-budget 0 disables trimming; a direct select_context
+call with budget 0 still applies a zero-token budget.
+
+The policies check exact program names, forbidden command-line substrings,
+confirmation requirements, and a sliding window of allowed requests.
+PolicyChain stops on the first Deny, otherwise preserves the first Ask,
+otherwise allows. An empty chain denies. Commands remain simulated.
+
+Four context tests and eight policy tests pass, including 500 random context
+cases, all 27 three-policy combinations, nested chains, bounded timestamp
+storage, model-view trimming, confirmation, and audit-file checks.
+The full checkpoint is 35/37 final cases and 9/11 CLI sessions, with all
+54 earlier regression cases passing. memory_demo and policy_demo pass.
+Only graph/index tests and skills/context demos remain failing: the context
+demo requires skill loading, which depends on the unfinished graph.
+The Linux build uses warnings as errors and ASan/UBSan; no warnings or
+sanitizer errors were reported.

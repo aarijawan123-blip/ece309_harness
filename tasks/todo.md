@@ -6,8 +6,8 @@ Each part is a separate commit. Tests are added alongside implementation.
 - [x] 2. MinHeap/top_k: comparator-based ordering, exceptions, edge cases, random reference checks pass.
 - [x] 3. LRU: correct pointer updates, recency, capacity edges, statistics; sanitizer-clean tests.
 - [x] 4. Memory BST: insertion, search, three deletion cases, traversal, height; memory demo passes.
-- [ ] 5. Context: heap-based dropping; protected messages retained and over-budget reported correctly.
-- [ ] 6. Policies: allow/ask/deny, sliding-window queue, nested chain and short-circuit tests.
+- [x] 5. Context: heap-based dropping; protected messages retained and over-budget reported correctly.
+- [x] 6. Policies: allow/ask/deny, sliding-window queue, nested chain and short-circuit tests.
 - [ ] 7. Graph: DFS dependency order/exact errors; BFS dependents ordered by distance and name.
 - [ ] 8. Skill index: postings and top_k ranking match linear search; skill demos pass.
 - [ ] 9. Measurements: heap versus sort, BST heights, index versus scan recorded from real runs.

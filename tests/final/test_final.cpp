@@ -31,6 +31,8 @@
 #include "memory/memory_index.h"
 #include "memory/memory_store.h"
 #include "policy/policies.h"
+#include "policy/audit_log.h"
+#include "tools/agent_tools.h"
 #include "policy/policy_chain.h"
 #include "skills/dep_graph.h"
 #include "skills/skill_catalog.h"
@@ -637,6 +639,139 @@ TEST(ctx_random_matches_sorted_reference) {
     }
 }
 
+TEST(pol_allowlist_patterns_and_confirmation) {
+    using Kind = Decision::Kind;
+    AllowlistPolicy allow({"git", "echo"});
+    CHECK(allow.evaluate({"git", {}, ""}).kind == Kind::Allow);
+    for (const std::string program : {"Git", "/bin/git", "git status", ""}) {
+        auto d = allow.evaluate({program, {}, ""});
+        CHECK(d.kind == Kind::Deny);
+        CHECK_EQ(d.policy, std::string("allowlist"));
+        CHECK(!d.reason.empty());
+    }
+    AllowlistPolicy none({});
+    CHECK(none.evaluate({"echo", {}, ""}).kind == Kind::Deny);
+    ArgumentPatternPolicy patterns({"", ";", "rm -rf"});
+    CHECK(patterns.evaluate({"echo", {"hello"}, ""}).kind == Kind::Allow);
+    CHECK(patterns.evaluate({"rm", {"-rf", "/"}, ""}).kind == Kind::Deny);
+    CHECK(patterns.evaluate({"echo", {"hello;world"}, ""}).kind == Kind::Deny);
+    CHECK(patterns.evaluate({";echo", {}, ""}).kind == Kind::Deny);
+    ArgumentPatternPolicy empty({""});
+    CHECK(empty.evaluate({"echo", {}, ""}).kind == Kind::Allow);
+    ConfirmPolicy confirm({"git"});
+    auto ask = confirm.evaluate({"git", {"status"}, ""});
+    CHECK(ask.kind == Kind::Ask);
+    CHECK_EQ(ask.policy, std::string("confirm"));
+    CHECK(!ask.reason.empty());
+    CHECK(confirm.evaluate({"echo", {}, ""}).kind == Kind::Allow);
+    CHECK(confirm.evaluate({"Git", {}, ""}).kind == Kind::Allow);
+}
+
+TEST(pol_rate_limit_denials_expiry_and_memory) {
+    using Kind = Decision::Kind;
+    ManualClock clock(100);
+    CommandRequest req{"echo", {}, ""};
+    RateLimitPolicy zero(0, 10, clock);
+    CHECK(zero.evaluate(req).kind == Kind::Deny);
+    CHECK_EQ(zero.tracked(), std::size_t{0});
+    RateLimitPolicy rate(2, 10, clock);
+    REQUIRE(rate.evaluate(req).kind == Kind::Allow);
+    clock.advance(5);
+    REQUIRE(rate.evaluate(req).kind == Kind::Allow);
+    for (int i = 0; i < 1000; ++i)
+        CHECK(rate.evaluate(req).kind == Kind::Deny);
+    CHECK_EQ(rate.tracked(), std::size_t{2});
+    clock.advance(5);
+    CHECK(rate.evaluate(req).kind == Kind::Allow);
+    CHECK_EQ(rate.tracked(), std::size_t{2});
+    CHECK(rate.evaluate(req).kind == Kind::Deny);
+    clock.advance(10);
+    for (int i = 0; i < 1000; ++i) {
+        CHECK(rate.evaluate(req).kind == Kind::Allow);
+        CHECK(rate.tracked() <= 2);
+        clock.advance(10);
+    }
+}
+
+TEST(pol_chain_empty_null_and_all_combinations) {
+    using Kind = Decision::Kind;
+    CommandRequest req{"echo", {}, ""};
+    PolicyChain empty;
+    CHECK(!empty.add(nullptr));
+    CHECK_EQ(empty.size(), std::size_t{0});
+    auto denied = empty.evaluate(req);
+    CHECK(denied.kind == Kind::Deny);
+    CHECK_EQ(denied.policy, std::string("chain"));
+    CHECK(!denied.reason.empty());
+    for (int a = 0; a < 3; ++a)
+    for (int b = 0; b < 3; ++b)
+    for (int c = 0; c < 3; ++c) {
+        const Kind kinds[]{static_cast<Kind>(a), static_cast<Kind>(b), static_cast<Kind>(c)};
+        PolicyChain chain;
+        std::vector<FixedPolicy*> children;
+        int first_deny = -1, first_ask = -1;
+        for (int i = 0; i < 3; ++i) {
+            auto child = std::make_unique<FixedPolicy>(kinds[i], std::to_string(i));
+            children.push_back(child.get());
+            REQUIRE(chain.add(std::move(child)));
+            if (kinds[i] == Kind::Deny && first_deny < 0) first_deny = i;
+            if (kinds[i] == Kind::Ask && first_ask < 0) first_ask = i;
+        }
+        CHECK_EQ(chain.size(), std::size_t{3});
+        auto d = chain.evaluate(req);
+        int chosen = first_deny >= 0 ? first_deny : first_ask;
+        Kind expected = first_deny >= 0 ? Kind::Deny :
+                        first_ask >= 0 ? Kind::Ask : Kind::Allow;
+        CHECK(d.kind == expected);
+        CHECK_EQ(d.policy, chosen < 0 ? std::string("chain") : std::to_string(chosen));
+        if (chosen >= 0)
+            CHECK_EQ(d.reason, std::string("fixed ") + to_string(expected));
+        else CHECK(!d.reason.empty());
+        for (int i = 0; i < 3; ++i)
+            CHECK_EQ(children[i]->calls, first_deny < 0 || i <= first_deny ? 1 : 0);
+    }
+}
+
+TEST(pol_nested_chain_preserves_leaf_and_short_circuits) {
+    using Kind = Decision::Kind;
+    PolicyChain outer;
+    auto inner = std::make_unique<PolicyChain>();
+    REQUIRE(inner->add(std::make_unique<FixedPolicy>(Kind::Ask, "inner-ask")));
+    REQUIRE(outer.add(std::move(inner)));
+    REQUIRE(outer.add(std::make_unique<FixedPolicy>(Kind::Ask, "outer-ask")));
+    auto d = outer.evaluate({"git", {}, ""});
+    CHECK(d.kind == Kind::Ask);
+    CHECK_EQ(d.policy, std::string("inner-ask"));
+
+    auto nested_deny = std::make_unique<PolicyChain>();
+    REQUIRE(nested_deny->add(std::make_unique<FixedPolicy>(Kind::Deny, "leaf")));
+    REQUIRE(outer.add(std::move(nested_deny)));
+    auto last = std::make_unique<FixedPolicy>(Kind::Allow);
+    auto* last_ptr = last.get();
+    REQUIRE(outer.add(std::move(last)));
+    d = outer.evaluate({"git", {}, ""});
+    CHECK(d.kind == Kind::Deny);
+    CHECK_EQ(d.policy, std::string("leaf"));
+    CHECK_EQ(d.reason, std::string("fixed deny"));
+    CHECK_EQ(last_ptr->calls, 0);
+}
+
+TEST(pol_chain_rate_counts_only_requests_that_reach_it) {
+    using Kind = Decision::Kind;
+    ManualClock clock;
+    PolicyChain chain;
+    REQUIRE(chain.add(std::make_unique<AllowlistPolicy>(std::vector<std::string>{"git"})));
+    REQUIRE(chain.add(std::make_unique<ConfirmPolicy>(std::vector<std::string>{"git"})));
+    auto rate = std::make_unique<RateLimitPolicy>(1, 60, clock);
+    auto* rate_ptr = rate.get();
+    REQUIRE(chain.add(std::move(rate)));
+    CHECK(chain.evaluate({"rm", {}, ""}).kind == Kind::Deny);
+    CHECK_EQ(rate_ptr->tracked(), std::size_t{0});
+    CHECK(chain.evaluate({"git", {}, ""}).kind == Kind::Ask);
+    CHECK_EQ(rate_ptr->tracked(), std::size_t{1});
+    CHECK(chain.evaluate({"git", {}, ""}).kind == Kind::Deny);
+}
+
 TEST(ctx_harness_trims_model_view_preserves_conversation) {
     class CheckingModel : public ModelClient {
     public:
@@ -662,3 +797,34 @@ TEST(ctx_harness_trims_model_view_preserves_conversation) {
     CHECK(output.data.find("over budget") != std::string::npos);
 }
 
+TEST(pol_run_command_confirmation_and_audit) {
+    TempDir temp;
+    ToolContext ctx{Workspace(temp.path())};
+    PolicyChain chain;
+    REQUIRE(chain.add(std::make_unique<AllowlistPolicy>(
+        std::vector<std::string>{"git", "echo"})));
+    REQUIRE(chain.add(std::make_unique<ConfirmPolicy>(
+        std::vector<std::string>{"git"})));
+    ScriptedConfirmer confirmer({true, false});
+    AuditLog audit(temp.path() / "audit.jsonl");
+    ctx.policy = &chain;
+    ctx.confirmer = &confirmer;
+    ctx.audit = &audit;
+    RunCommandTool tool;
+    auto git = parse_ok(R"({"program":"git","args":["status"]})");
+    auto allowed = tool.invoke(git, ctx);
+    CHECK(allowed.ok);
+    CHECK(allowed.content.find("[simulated]") != std::string::npos);
+    CHECK(!tool.invoke(git, ctx).ok);
+    CHECK(!tool.invoke(parse_ok(R"({"program":"rm"})"), ctx).ok);
+    CHECK(tool.invoke(parse_ok(R"({"program":"echo","args":["hi"]})"), ctx).ok);
+    CHECK_EQ(confirmer.asked.size(), std::size_t{2});
+    auto entries = AuditLog::read_file(temp.path() / "audit.jsonl");
+    REQUIRE(entries.size() == 4);
+    CHECK_EQ(entries[0].decision, std::string("allow"));
+    CHECK_EQ(entries[1].decision, std::string("deny"));
+    CHECK_EQ(entries[2].policy, std::string("allowlist"));
+    CHECK_EQ(entries[3].command, std::string("echo hi"));
+    ctx.confirmer = nullptr;
+    CHECK(!tool.invoke(git, ctx).ok);
+}
