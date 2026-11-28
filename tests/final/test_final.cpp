@@ -577,3 +577,88 @@ TEST(bst_memory_store_round_trip) {
     CHECK_EQ(records[0].text, std::string("demo Friday"));
     CHECK_EQ(restored.remember("next"), std::uint64_t{3});
 }
+
+TEST(ctx_edges_and_protected) {
+    auto empty = select_context({}, 0, 100);
+    CHECK(empty.keep.empty());
+    CHECK_EQ(empty.total_tokens, std::size_t{0});
+    CHECK(!empty.over_budget);
+    std::vector<ContextItem> items{{Role::System, 5, false},
+        {Role::Tool, 7, true}, {Role::User, 3, false},
+        {Role::Assistant, 4, false}};
+    auto fit = select_context(items, 19, 0);
+    CHECK_EQ(fit.keep, (std::vector<std::size_t>{0, 1, 2, 3}));
+    CHECK(!fit.over_budget);
+    auto protected_only = select_context(items, 1, 1);
+    CHECK_EQ(protected_only.keep, (std::vector<std::size_t>{0, 1, 3}));
+    CHECK_EQ(protected_only.total_tokens, std::size_t{16});
+    CHECK(protected_only.over_budget);
+    auto all_recent = select_context(items, 0, 100);
+    CHECK_EQ(all_recent.keep, fit.keep);
+    CHECK(all_recent.over_budget);
+    auto zero = select_context({{Role::Tool, 0, false},
+                               {Role::User, 3, false}}, 0, 0);
+    CHECK(zero.keep.empty());
+    CHECK_EQ(zero.total_tokens, std::size_t{0});
+    CHECK(!zero.over_budget);
+}
+
+TEST(ctx_random_matches_sorted_reference) {
+    std::mt19937 rng(506);
+    for (int trial = 0; trial < 500; ++trial) {
+        std::vector<ContextItem> items;
+        std::size_t n = rng() % 40, total = 0;
+        std::size_t recent = rng() % 45, budget = rng() % 300;
+        const Role roles[]{Role::System, Role::User, Role::Assistant, Role::Tool};
+        for (std::size_t i = 0; i < n; ++i) {
+            items.push_back({roles[rng() % 4], rng() % 30, rng() % 5 == 0});
+            total += items.back().tokens;
+        }
+        std::vector<std::pair<int, std::size_t>> candidates;
+        std::vector<bool> keep(n, true);
+        for (std::size_t i = 0; i < n; ++i) {
+            if (items[i].role != Role::System && !items[i].pinned &&
+                n - i > recent)
+                candidates.push_back({drop_rank(items[i].role), i});
+        }
+        std::sort(candidates.begin(), candidates.end());
+        for (const auto& entry : candidates) {
+            if (total <= budget) break;
+            keep[entry.second] = false;
+            total -= items[entry.second].tokens;
+        }
+        std::vector<std::size_t> expected;
+        for (std::size_t i = 0; i < n; ++i)
+            if (keep[i]) expected.push_back(i);
+        auto actual = select_context(items, budget, recent);
+        CHECK_EQ(actual.keep, expected);
+        CHECK_EQ(actual.total_tokens, total);
+        CHECK_EQ(actual.over_budget, total > budget);
+    }
+}
+
+TEST(ctx_harness_trims_model_view_preserves_conversation) {
+    class CheckingModel : public ModelClient {
+    public:
+        void generate(const Conversation& conv, TokenSink& sink) override {
+            REQUIRE(conv.size() == 2);
+            CHECK(conv.at(0).role() == Role::System);
+            CHECK(conv.at(1).role() == Role::User);
+            sink.on_chunk("reply");
+            sink.on_complete();
+        }
+    };
+    HarnessConfig cfg;
+    cfg.system_message = "system";
+    cfg.context_budget = 1;
+    cfg.keep_recent = 1;
+    Harness harness(std::make_unique<CheckingModel>(), cfg);
+    LinesInput input({"first question", "second question"});
+    StringOutput output;
+    auto stop = harness.run(input, output);
+    CHECK(stop.kind == StopReason::Kind::UserExit);
+    CHECK_EQ(harness.conversation().size(), std::size_t{5});
+    CHECK_EQ(harness.conversation().at(1).content(), std::string("first question"));
+    CHECK(output.data.find("over budget") != std::string::npos);
+}
+
