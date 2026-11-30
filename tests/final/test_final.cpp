@@ -828,3 +828,130 @@ TEST(pol_run_command_confirmation_and_audit) {
     ctx.confirmer = nullptr;
     CHECK(!tool.invoke(git, ctx).ok);
 }
+
+TEST(graph_nodes_edges_and_diamond) {
+    DepGraph g;
+    CHECK(!g.add_edge("absent", "a"));
+    for (const std::string name : {"a", "b", "c", "d"}) REQUIRE(g.add_node(name));
+    CHECK(!g.add_node("a"));
+    CHECK_EQ(g.node_count(), std::size_t{4});
+    CHECK(g.has_node("a"));
+    CHECK(!g.has_node("missing"));
+    CHECK(g.requirements("missing").empty());
+    REQUIRE(g.add_edge("a", "b"));
+    REQUIRE(g.add_edge("a", "c"));
+    REQUIRE(g.add_edge("b", "d"));
+    REQUIRE(g.add_edge("c", "d"));
+    CHECK(!g.add_edge("a", "b"));
+    CHECK_EQ(g.requirements("a"), (std::vector<std::string>{"b", "c"}));
+    std::vector<std::string> order{"old"};
+    std::string error = "unchanged";
+    REQUIRE(g.order_from("a", &order, &error));
+    CHECK_EQ(order, (std::vector<std::string>{"d", "b", "c", "a"}));
+    CHECK_EQ(error, std::string("unchanged"));
+    REQUIRE(g.order_from("d", &order, &error));
+    CHECK_EQ(order, (std::vector<std::string>{"d"}));
+}
+
+TEST(graph_exact_errors_and_finished_path) {
+    DepGraph g;
+    std::vector<std::string> order;
+    std::string error;
+    CHECK(!g.order_from("unknown", &order, &error));
+    CHECK_EQ(error, std::string("unknown: unknown"));
+    for (const std::string name : {"a", "b", "c"}) REQUIRE(g.add_node(name));
+    REQUIRE(g.add_edge("a", "b"));
+    REQUIRE(g.add_edge("a", "c"));
+    REQUIRE(g.add_edge("c", "a"));
+    CHECK(!g.order_from("a", &order, &error));
+    CHECK_EQ(error, std::string("cycle: a -> c -> a"));
+    REQUIRE(g.add_edge("b", "gone"));
+    CHECK(!g.order_from("a", &order, &error));
+    CHECK_EQ(error, std::string("missing: gone (required by b)"));
+    CHECK(!g.has_node("gone"));
+    REQUIRE(g.add_node("gone"));
+    REQUIRE(g.add_edge("gone", "b"));
+    CHECK(!g.order_from("a", &order, &error));
+    CHECK_EQ(error, std::string("cycle: b -> gone -> b"));
+    DepGraph self;
+    REQUIRE(self.add_node("x"));
+    REQUIRE(self.add_edge("x", "x"));
+    CHECK(!self.order_from("x", &order, &error));
+    CHECK_EQ(error, std::string("cycle: x -> x"));
+    DepGraph triangle;
+    for (const std::string name : {"a", "b", "c"}) REQUIRE(triangle.add_node(name));
+    REQUIRE(triangle.add_edge("a", "b"));
+    REQUIRE(triangle.add_edge("b", "c"));
+    REQUIRE(triangle.add_edge("c", "a"));
+    CHECK(!triangle.order_from("a", &order, &error));
+    CHECK_EQ(error, std::string("cycle: a -> b -> c -> a"));
+}
+
+TEST(graph_dependents_distance_cycles_and_missing) {
+    DepGraph g;
+    for (const std::string name : {"root", "z", "b", "a", "other"})
+        REQUIRE(g.add_node(name));
+    REQUIRE(g.add_edge("z", "root"));
+    REQUIRE(g.add_edge("b", "root"));
+    REQUIRE(g.add_edge("a", "z"));
+    REQUIRE(g.add_edge("a", "b"));
+    REQUIRE(g.add_edge("root", "a"));
+    CHECK_EQ(g.dependents("root"), (std::vector<std::string>{"b", "z", "a"}));
+    REQUIRE(g.add_edge("root", "missing"));
+    CHECK_EQ(g.dependents("missing"),
+             (std::vector<std::string>{"root", "b", "z", "a"}));
+    CHECK(g.dependents("other").empty());
+    CHECK(g.dependents("unknown").empty());
+}
+
+TEST(graph_chain_5000) {
+    DepGraph g;
+    for (int i = 0; i < 5000; ++i) REQUIRE(g.add_node(std::to_string(i)));
+    for (int i = 0; i < 4999; ++i)
+        REQUIRE(g.add_edge(std::to_string(i), std::to_string(i + 1)));
+    std::vector<std::string> order;
+    std::string error;
+    REQUIRE(g.order_from("0", &order, &error));
+    REQUIRE(order.size() == 5000);
+    for (int i = 0; i < 5000; ++i)
+        CHECK_EQ(order[i], std::to_string(4999 - i));
+    auto dependents = g.dependents("4999");
+    REQUIRE(dependents.size() == 4999);
+    for (int i = 0; i < 4999; ++i)
+        CHECK_EQ(dependents[i], std::to_string(4998 - i));
+}
+
+TEST(graph_random_dags_dependencies_first) {
+    std::mt19937 rng(708);
+    for (int trial = 0; trial < 50; ++trial) {
+        DepGraph g;
+        constexpr int n = 30;
+        for (int i = 0; i < n; ++i) REQUIRE(g.add_node(std::to_string(i)));
+        std::vector<std::vector<int>> edges(n);
+        for (int i = 0; i < n; ++i)
+            for (int j = i + 1; j < n; ++j)
+                if (rng() % 5 == 0) {
+                    REQUIRE(g.add_edge(std::to_string(i), std::to_string(j)));
+                    edges[i].push_back(j);
+                }
+        std::vector<bool> reachable(n, false);
+        reachable[0] = true;
+        for (int i = 0; i < n; ++i)
+            if (reachable[i])
+                for (int j : edges[i]) reachable[j] = true;
+        std::vector<std::string> order;
+        std::string error;
+        REQUIRE(g.order_from("0", &order, &error));
+        std::vector<int> position(n, -1);
+        for (std::size_t i = 0; i < order.size(); ++i) {
+            int node = std::stoi(order[i]);
+            REQUIRE(position[node] == -1);
+            position[node] = static_cast<int>(i);
+        }
+        for (int i = 0; i < n; ++i) {
+            CHECK_EQ(position[i] >= 0, reachable[i]);
+            if (reachable[i])
+                for (int j : edges[i]) CHECK(position[j] < position[i]);
+        }
+    }
+}
