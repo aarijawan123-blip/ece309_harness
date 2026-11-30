@@ -955,3 +955,85 @@ TEST(graph_random_dags_dependencies_first) {
         }
     }
 }
+
+TEST(index_unique_words_empty_and_sparse_ids) {
+    SkillIndex ix;
+    CHECK_EQ(ix.word_count(), std::size_t{0});
+    CHECK(ix.postings("absent") == nullptr);
+    CHECK(ix.search("anything", 10).empty());
+    ix.add(4, "CSV csv, TABLE table!");
+    ix.add(99, "table report");
+    ix.add(1000, "");
+    CHECK_EQ(ix.word_count(), std::size_t{3});
+    REQUIRE(ix.postings("csv") != nullptr);
+    CHECK_EQ(*ix.postings("csv"), (std::vector<std::size_t>{4}));
+    REQUIRE(ix.postings("table") != nullptr);
+    CHECK_EQ(*ix.postings("table"), (std::vector<std::size_t>{4, 99}));
+    CHECK(ix.postings("unknown") == nullptr);
+    CHECK_EQ(ix.word_count(), std::size_t{3});
+    CHECK_EQ(ix.search("TABLE table", 10), (std::vector<std::size_t>{4, 99}));
+    CHECK_EQ(ix.search("report TABLE", 1), (std::vector<std::size_t>{99}));
+    CHECK(ix.search("table", 0).empty());
+    CHECK(ix.search("", 5).empty());
+    CHECK(ix.search("!!!", 5).empty());
+    CHECK(ix.search("unknown", 5).empty());
+}
+
+TEST(index_random_matches_linear_3000_documents) {
+    std::mt19937 rng(809);
+    const std::vector<std::string> words{
+        "csv", "table", "report", "code", "format", "memory", "graph", "text",
+        "read", "write", "search", "number", "sort", "parse", "test", "file"};
+    SkillIndex ix;
+    std::vector<std::string> docs;
+    for (std::size_t id = 0; id < 3000; ++id) {
+        std::string text;
+        for (unsigned int i = 0, count = rng() % 20; i < count; ++i)
+            text += words[rng() % words.size()] + " ";
+        docs.push_back(text);
+        ix.add(id, text);
+    }
+    for (int trial = 0; trial < 50; ++trial) {
+        std::string query = words[rng() % words.size()] + " " +
+                            words[rng() % words.size()] + " unknown";
+        std::size_t k = trial == 0 ? 4000 : rng() % 20;
+        CHECK_EQ(ix.search(query, k), linear_search(docs, query, k));
+    }
+}
+
+TEST(index_catalog_search_load_and_cache) {
+    TempDir temp;
+    write_skill(temp.path(), "base", "read csv", {}, "Original base body");
+    write_skill(temp.path(), "report", "csv report", {"base"}, "Report body");
+    SkillCatalog catalog(2);
+    auto scan = catalog.scan(temp.path());
+    CHECK_EQ(scan.loaded, std::size_t{2});
+    CHECK(scan.errors.empty());
+    CHECK_EQ(catalog.body_reads(), std::size_t{0});
+    auto found = catalog.search("csv report", 2);
+    REQUIRE(found.size() == 2);
+    CHECK_EQ(found[0]->name, std::string("report"));
+    CHECK_EQ(found[1]->name, std::string("base"));
+    CHECK_EQ(catalog.dependents("base"), (std::vector<std::string>{"report"}));
+
+    // The body is read on first load, not during scan.
+    write_skill(temp.path(), "base", "read csv", {}, "Changed base body");
+    std::string text, error;
+    REQUIRE(catalog.load("report", &text, &error));
+    CHECK(text.find("dependencies first): base, report") != std::string::npos);
+    CHECK(text.find("Changed base body") != std::string::npos);
+    CHECK_EQ(catalog.body_reads(), std::size_t{2});
+    write_skill(temp.path(), "base", "read csv", {}, "Newer body");
+    REQUIRE(catalog.load("report", &text, &error));
+    CHECK(text.find("Changed base body") != std::string::npos);
+    CHECK_EQ(catalog.body_reads(), std::size_t{2});
+    CHECK_EQ(catalog.cache_stats().hits, std::size_t{2});
+
+    SkillCatalog small(1);
+    small.scan(temp.path());
+    REQUIRE(small.load("base", &text, &error));
+    REQUIRE(small.load("report", &text, &error));
+    REQUIRE(small.load("base", &text, &error));
+    CHECK_EQ(small.body_reads(), std::size_t{3});
+    CHECK_EQ(small.cache_stats().evictions, std::size_t{2});
+}

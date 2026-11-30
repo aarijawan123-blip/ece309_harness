@@ -2,8 +2,8 @@
 
 This C++17 harness adds memory, context selection, simulated command policies,
 and skill loading to Project 3. Development follows the eleven parts in
-`tasks/todo.md`. Parts 1-6 are implemented: starter migration, heap, LRU, BST, context selection,
-and command policies.
+`tasks/todo.md`. Parts 1-8 are implemented: starter migration, heap, LRU, BST, context selection,
+command policies, dependency graph, and skill index.
 The eight existing P2/P3 implementation files are retained. Both instructor-reference options are OFF.
 
 ## Linux / WSL build
@@ -11,19 +11,21 @@ The eight existing P2/P3 implementation files are retained. Both instructor-refe
 ```bash
 cmake -S . -B build-final -DUSE_P2_REFERENCE=OFF -DUSE_P3_REFERENCE=OFF -DMH_WERROR=ON -DMH_SANITIZE=ON
 cmake --build build-final -j 4
-(cd build-final && ctest -R 'p2_regression|p3_tool_loop|p3_hidden' --output-on-failure)
+(cd build-final && ctest --output-on-failure)
 ./build-final/test_final heap_
 ./build-final/test_final lru_
 ./build-final/test_final bst_
 ./build-final/test_final ctx_
 ./build-final/test_final pol_
+./build-final/test_final graph_
+./build-final/test_final index_
 ```
 
 The `p3_hidden` target runs our retained 31-test P3 suite; despite its supplied
 CMake name, these are our earlier tests, not instructor hidden tests.
-The other final-project implementations remain starter stubs, so the full
-`test_final` and new end-to-end sessions are expected to fail until later parts.
-No tests are disabled or expected outputs regenerated.
+All required implementations are now present. The sections below record each
+checkpoint; earlier failure counts describe those stages, not the current
+state. No tests are disabled or expected outputs regenerated.
 
 The starter layout and commands are documented in `docs/final-starter-README.md`.
 The previous README is archived in `docs/project3-readme.md`. Earlier projects'
@@ -98,3 +100,22 @@ Only graph/index tests and skills/context demos remain failing: the context
 demo requires skill loading, which depends on the unfinished graph.
 The Linux build uses warnings as errors and ASan/UBSan; no warnings or
 sanitizer errors were reported.
+
+## Parts 7 and 8 checkpoint
+
+DepGraph stores requirements and reverse edges. Three-color DFS produces
+dependency-first load order and exact cycle/missing-node errors. BFS follows
+reverse edges, sorting each distance level alphabetically and excluding the
+starting node even in a cycle.
+
+SkillIndex stores one posting per distinct document word. Queries count
+distinct matching words and rank with top_k: higher scores first, then smaller
+document ids. Search only visits query posting lists rather than every document.
+
+All 45 final tests, 54 earlier regression cases, and 11 CLI sessions pass under
+ASan/UBSan with warnings treated as errors. Graph coverage includes exact error
+messages, diamonds, 50 random DAGs, and a 5,000-node chain. Index tests compare
+50 queries on 3,000 generated documents against linear_search. Catalog tests
+check dependency order, lazy body reads, cache hits, and eviction/reloading.
+The skills and context demos now pass. Benchmark measurements and the final
+documentation/submission review remain scheduled for parts 9-11.

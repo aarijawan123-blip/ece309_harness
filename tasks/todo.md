@@ -8,8 +8,8 @@ Each part is a separate commit. Tests are added alongside implementation.
 - [x] 4. Memory BST: insertion, search, three deletion cases, traversal, height; memory demo passes.
 - [x] 5. Context: heap-based dropping; protected messages retained and over-budget reported correctly.
 - [x] 6. Policies: allow/ask/deny, sliding-window queue, nested chain and short-circuit tests.
-- [ ] 7. Graph: DFS dependency order/exact errors; BFS dependents ordered by distance and name.
-- [ ] 8. Skill index: postings and top_k ranking match linear search; skill demos pass.
+- [x] 7. Graph: DFS dependency order/exact errors; BFS dependents ordered by distance and name.
+- [x] 8. Skill index: postings and top_k ranking match linear search; skill demos pass.
 - [ ] 9. Measurements: heap versus sort, BST heights, index versus scan recorded from real runs.
 - [ ] 10. Integration: 20+ final tests, all 11 CLI sessions, warning-free Linux sanitizer build.
 - [ ] 11. Documentation/submission: final 700–1,000-word log, audit, matching GitHub and ZIP.

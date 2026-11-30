@@ -129,3 +129,50 @@ cases, and 9/11 CLI sessions. The two unfinished graph/index cases and the
 skills/context demos still fail; context_demo needs the unfinished skill loader.
 No expected output was changed and no tests were disabled. Build and test
 output is recorded in the ignored build-final/parts56-tests.log.
+
+## Part 7
+
+DepGraph stores forward requirements in insertion order and reverse edges for
+dependents. Duplicate nodes and edges are rejected. A missing target is allowed
+when adding an edge, then reported when traversed. DFS marks each node gray on
+entry and black after its requirements finish, appending it in post-order.
+A path vector supplies the exact cycle message. White nodes are unvisited;
+black nodes are skipped. In the diamond a>b, a>c, b>d, c>d, d is already black
+when c reaches it, so the second visit is not a cycle. A visited-only check
+would confuse that finished node with a gray ancestor.
+
+Dependents uses BFS levels over reverse edges. Each node is marked seen when
+discovered, and each level is sorted by name before being appended. Marking
+the starting node seen excludes it even with cycles. DFS is O(V+E) apart from
+constructing an error message; BFS traverses reachable edges and sorts the
+levels for the required output order.
+
+Six graph tests failed against the stub and passed after implementation.
+Coverage includes self/three-node/non-root cycles, the first missing dependency,
+finished branches absent from cycle messages, a diamond, 50 random DAGs, and
+a 5,000-node chain under sanitizers.
+
+## Part 8
+
+SkillIndex adds each distinct word once per document using unique_tokens.
+Search walks only query-word postings, accumulates document scores, and passes
+(score, id) pairs to top_k. Its comparator treats lower scores as worse and,
+for equal scores, larger ids as worse. This preserves the required ranking
+without sorting every match. Repeated query words count once. Empty queries,
+missing terms, and k=0 return no results.
+
+Three index tests failed against the stub. After implementation, those tests
+and a new catalog integration test passed. Fifty queries on 3,000 generated
+documents matched the provided linear search, including k larger than the
+collection. Sparse ids, repeated words, ties, and empty inputs are covered.
+The catalog test changes a body after scanning to verify lazy loading, then
+changes it again to verify cached reuse; a one-entry cache verifies eviction
+and rereading.
+
+The full Linux checkpoint passed all 45 final cases, 54 earlier regression
+cases, and 11 CLI sessions. No compiler warnings or sanitizer findings occurred,
+and no implementation fixes were needed after the initial passing runs.
+No provided golden outputs were changed. Results are recorded in the ignored
+build-final/parts78-tests.log. Timings remain part 9; these correctness runs
+are not benchmark measurements. The growing checkpoint notes will be condensed
+to the required final log length in part 11.
