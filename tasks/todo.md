@@ -10,8 +10,8 @@ Each part is a separate commit. Tests are added alongside implementation.
 - [x] 6. Policies: allow/ask/deny, sliding-window queue, nested chain and short-circuit tests.
 - [x] 7. Graph: DFS dependency order/exact errors; BFS dependents ordered by distance and name.
 - [x] 8. Skill index: postings and top_k ranking match linear search; skill demos pass.
-- [ ] 9. Measurements: heap versus sort, BST heights, index versus scan recorded from real runs.
-- [ ] 10. Integration: 20+ final tests, all 11 CLI sessions, warning-free Linux sanitizer build.
+- [x] 9. Measurements: heap versus sort, BST heights, index versus scan recorded from real runs.
+- [x] 10. Integration: 20+ final tests, all 11 CLI sessions, warning-free Linux sanitizer build.
 - [ ] 11. Documentation/submission: final 700–1,000-word log, audit, matching GitHub and ZIP.
 
 Dependencies: 5 and 8 use 2; memory uses 2 and 4; skill loading uses 3, 7, 8.

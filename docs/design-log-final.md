@@ -176,3 +176,37 @@ No provided golden outputs were changed. Results are recorded in the ignored
 build-final/parts78-tests.log. Timings remain part 9; these correctness runs
 are not benchmark measurements. The growing checkpoint notes will be condensed
 to the required final log length in part 11.
+
+## Part 9
+
+Added three measurement tests with fixed seed 309 and steady_clock timing.
+Correctness checks consume each result outside the timed interval. An optimized
+GCC 15.2.0 Release build without sanitizers measured top_k at 0.0946136 ms and
+full sort at 4.24278 ms for 100,000 values, k=10, averaged over five runs.
+The ordered and shuffled 1,000-id trees had heights 1,000 and 25.
+
+Average query times over 20 two-word queries (index versus linear, milliseconds):
+
+| Documents | Index | Linear |
+|---:|---:|---:|
+| 100 | 0.00236195 | 0.380053 |
+| 1000 | 0.0173767 | 3.6155 |
+| 5000 | 0.0726325 | 18.0698 |
+
+Index search avoids re-tokenizing all documents. These ratios depend on the
+generated corpus and do not predict every workload. The first measurement
+ran during another build; the recorded final run was repeated after all build
+work finished. Dataset and environment details are in measurements-final.md.
+No production optimization was attempted and no compiler/test failures occurred.
+
+## Part 10
+
+A fresh Debug Linux build with warnings as errors passed all 48 final tests,
+54 earlier regression cases, and 11 CLI sessions under ASan/UBSan with leak
+detection. A separate CLI check saved context_demo with trimming enabled and
+disabled; both 11-message transcripts matched byte-for-byte, while the budgeted
+model views were smaller. All 110 provided files outside permitted edit areas
+matched the starter after line-ending normalization. No forbidden shortcuts,
+disabled tests, changed golden outputs, compiler warnings, or sanitizer
+findings were found. Detailed evidence is in validation-final.md. No production
+code changes were needed. Final log editing and packaging remain part 11.

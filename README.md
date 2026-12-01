@@ -2,7 +2,7 @@
 
 This C++17 harness adds memory, context selection, simulated command policies,
 and skill loading to Project 3. Development follows the eleven parts in
-`tasks/todo.md`. Parts 1-8 are implemented: starter migration, heap, LRU, BST, context selection,
+`tasks/todo.md`. Parts 1-10 are complete through measurement and integration checks: starter migration, heap, LRU, BST, context selection,
 command policies, dependency graph, and skill index.
 The eight existing P2/P3 implementation files are retained. Both instructor-reference options are OFF.
 
@@ -119,3 +119,16 @@ messages, diamonds, 50 random DAGs, and a 5,000-node chain. Index tests compare
 check dependency order, lazy body reads, cache hits, and eviction/reloading.
 The skills and context demos now pass. Benchmark measurements and the final
 documentation/submission review remain scheduled for parts 9-11.
+
+## Parts 9 and 10 checkpoint
+
+Required benchmark tests now print heap/sort times, ordered/shuffled BST
+heights, and index/linear query times. See docs/measurements-final.md for
+the measured values, dataset details, build flags, and reproduction commands.
+The 1,000-node BST heights were 1,000 ordered and 25 shuffled.
+
+A fresh Linux Debug build passes 48 final tests, 54 earlier cases, and all
+11 CLI sessions with warnings as errors and ASan/UBSan. Context trimming also
+preserves the saved transcript byte-for-byte. The implementation and
+provided-file audit are recorded in docs/validation-final.md.
+Part 11 (final documentation and submission packaging) remains.
