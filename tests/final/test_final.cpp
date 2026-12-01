@@ -41,6 +41,9 @@
 #include "util/min_heap.h"
 
 #include <algorithm>
+#include <chrono>
+#include <iostream>
+#include <numeric>
 #include <random>
 #include <map>
 #include <list>
@@ -1036,4 +1039,82 @@ TEST(index_catalog_search_load_and_cache) {
     REQUIRE(small.load("base", &text, &error));
     CHECK_EQ(small.body_reads(), std::size_t{3});
     CHECK_EQ(small.cache_stats().evictions, std::size_t{2});
+}
+
+TEST(heap_measure_top_k_vs_sort) {
+    using Clock = std::chrono::steady_clock;
+    std::mt19937 rng(309);
+    std::vector<unsigned int> values(100000);
+    for (auto& value : values) value = rng();
+    double heap_ms = 0, sort_ms = 0;
+    constexpr int repeats = 5;
+    for (int run = 0; run < repeats; ++run) {
+        auto sorted = values; // Copy and correctness checks are outside timing.
+        auto start = Clock::now();
+        auto best = top_k(values, 10);
+        auto middle = Clock::now();
+        std::sort(sorted.begin(), sorted.end(), std::greater<unsigned int>());
+        auto end = Clock::now();
+        heap_ms += std::chrono::duration<double, std::milli>(middle - start).count();
+        sort_ms += std::chrono::duration<double, std::milli>(end - middle).count();
+        sorted.resize(10);
+        CHECK_EQ(best, sorted);
+    }
+    std::cout << "heap benchmark: n=100000 k=10 repeats=" << repeats
+              << " top_k_ms=" << heap_ms / repeats
+              << " sort_ms=" << sort_ms / repeats << '\n';
+}
+
+TEST(bst_measure_ordered_and_shuffled_heights) {
+    std::vector<std::uint64_t> ids(1000);
+    std::iota(ids.begin(), ids.end(), std::uint64_t{1});
+    MemoryIndex ordered, shuffled;
+    for (auto id : ids) REQUIRE(ordered.insert({id, "record"}));
+    std::mt19937 rng(309);
+    std::shuffle(ids.begin(), ids.end(), rng);
+    for (auto id : ids) REQUIRE(shuffled.insert({id, "record"}));
+    CHECK_EQ(ordered.height(), std::size_t{1000});
+    CHECK_EQ(shuffled.size(), ordered.size());
+    for (auto id : ids) {
+        REQUIRE(ordered.find(id) != nullptr);
+        REQUIRE(shuffled.find(id) != nullptr);
+    }
+    std::cout << "bst heights: n=1000 ordered=" << ordered.height()
+              << " shuffled=" << shuffled.height() << '\n';
+}
+
+TEST(index_measure_search_vs_linear) {
+    using Clock = std::chrono::steady_clock;
+    for (std::size_t count : {100, 1000, 5000}) {
+        SkillIndex index;
+        std::vector<std::string> docs;
+        std::mt19937 rng(309);
+        for (std::size_t id = 0; id < count; ++id) {
+            std::string text = "skill" + std::to_string(id);
+            for (int word = 0; word < 30; ++word)
+                text += " term" + std::to_string(rng() % 200);
+            docs.push_back(text);
+            index.add(id, text);
+        }
+        std::vector<std::string> queries;
+        for (int q = 0; q < 20; ++q)
+            queries.push_back("term" + std::to_string(q) +
+                              " term" + std::to_string(q + 50));
+        // Warm up both paths before timing the same query set.
+        CHECK_EQ(index.search(queries[0], 10), linear_search(docs, queries[0], 10));
+        double index_ms = 0, linear_ms = 0;
+        for (const auto& query : queries) {
+            auto start = Clock::now();
+            auto indexed = index.search(query, 10);
+            auto middle = Clock::now();
+            auto scanned = linear_search(docs, query, 10);
+            auto end = Clock::now();
+            index_ms += std::chrono::duration<double, std::milli>(middle - start).count();
+            linear_ms += std::chrono::duration<double, std::milli>(end - middle).count();
+            CHECK_EQ(indexed, scanned);
+        }
+        std::cout << "index benchmark: documents=" << count << " queries=20 k=10"
+                  << " index_ms_per_query=" << index_ms / queries.size()
+                  << " linear_ms_per_query=" << linear_ms / queries.size() << '\n';
+    }
 }
