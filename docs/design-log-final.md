@@ -1,5 +1,5 @@
 # Final Project Design Log
-
+**AI usage:** AI was not used to write code, implement, test code, or any other way that is against the course syllabus for this final project.
 **P2/P3 code:** Existing project implementations, with USE_P2_REFERENCE=OFF and USE_P3_REFERENCE=OFF.
 **Build and measurement environment:** CMake, GCC 15.2.0, Ubuntu under WSL2, and an AMD Ryzen 7 5700. Debug checks used AddressSanitizer and UndefinedBehaviorSanitizer; measurements used a separate Release build.
 
